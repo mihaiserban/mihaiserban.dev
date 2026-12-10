@@ -102,7 +102,7 @@ const Canvas = forwardRef(function Canvas(
       const r = svgRef.current.getBoundingClientRect();
       return toWorld(r.left + r.width / 2, r.top + r.height / 2);
     },
-    nearestPipe: (x, y, max = 14) => {
+    nearestPipe: (x, y, max = Math.max(16, 20 / viewRef.current.k)) => {
       let best = null;
       Object.keys(routes).forEach((id) => {
         const d = distToPoly(routes[id].pts, x, y);
@@ -142,7 +142,7 @@ const Canvas = forwardRef(function Canvas(
 
   const findPort = (x, y, exclude) => {
     let best = null;
-    const max = 16 / Math.max(0.6, viewRef.current.k);
+    const max = 16 / Math.max(0.3, viewRef.current.k);
     model.comps.forEach((c) => {
       portsOf(c).forEach((pt) => {
         const key = `${c.id}:${pt.id}`;
@@ -323,7 +323,7 @@ const Canvas = forwardRef(function Canvas(
                   style={{ animationDuration: `${(14 / sp).toFixed(3)}s`, animationDirection: e.Q < 0 ? 'reverse' : 'normal' }}
                 />
               )}
-              <path className="hs-pipe-hit" d={toPath(r.pts)} data-pipe={p.id} />
+              <path className="hs-pipe-hit" d={toPath(r.pts)} data-pipe={p.id} style={{ strokeWidth: Math.max(14, 18 / view.k) }} />
               {parts.length > 0 && (
                 <text
                   className="hs-pipe-label"
@@ -391,7 +391,7 @@ const Canvas = forwardRef(function Canvas(
                     data-port={key}
                     cx={w.x}
                     cy={w.y}
-                    r={used ? 2.5 : 4.5}
+                    r={used ? 2.5 : Math.max(4.5, 5 / view.k)}
                   >
                     <title>{`${lx(lang, pt.l) || pt.id}`}</title>
                   </circle>

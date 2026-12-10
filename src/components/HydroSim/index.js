@@ -6,7 +6,7 @@ import { normalizeEnv } from './engine/network.js';
 import Canvas from './Canvas';
 import Palette from './Palette';
 import Inspector, { NumInput } from './Inspector';
-import { snap, longestLeg, portWorld, tempColor, TEMP_STOPS } from './geometry';
+import { snap, longestLeg, portWorld, tempColor, TEMP_STOPS, GRID } from './geometry';
 import { tr, lx } from './i18n';
 
 const STORAGE_KEY = 'hydroSim.v1';
@@ -217,13 +217,91 @@ export default function HydroSim() {
     [commit]
   );
 
+  // Splice a part into a pipe. `existingId` re-uses a free part already on the
+  // canvas (dropped onto the pipe) instead of creating a new one. When the pipe
+  // is too short for the part, everything beyond it is pushed along to make room.
+  const insertIntoPipe = useCallback(
+    (pipeId, type, existingId) => {
+      const m = modelRef.current;
+      const pipe = m.pipes.find((p) => p.id === pipeId);
+      const existing = existingId ? m.comps.find((c) => c.id === existingId) : null;
+      const def = TYPES[existing ? existing.type : type];
+      const cv = canvasRef.current;
+      const r = cv && cv.routeOf(pipeId);
+      if (!pipe || !def || !r) return false;
+      if (existing && m.pipes.some((p) => p.from.c === existing.id || p.to.c === existing.id)) return false;
+      const proto = existing || { id: 'tmp', type, x: 0, y: 0, rot: 0, p: defaultParams(type) };
+      const ports = portsOf(proto);
+      if (ports.length < 2) return false;
+      const leg = longestLeg(r.pts);
+      // Follow the actual flow direction so pumps and check valves point the right way.
+      const e = simRef.current.net.pipeEdges[pipeId];
+      const rev = e && e.Q < -1e-9;
+      const dx = rev ? -leg.dx : leg.dx;
+      const dy = rev ? -leg.dy : leg.dy;
+      let rot = 0;
+      if (leg.horizontal) rot = dx >= 0 ? 0 : 2;
+      else rot = dy >= 0 ? 1 : 3;
+
+      const axis = leg.horizontal ? 'x' : 'y';
+      const line = leg[axis];
+      const deficit = def.w + 2 * GRID - leg.len;
+      const delta = deficit > 0 ? Math.ceil(deficit / GRID) * GRID : 0;
+      let comps = m.comps;
+      let pipes = m.pipes.filter((p) => p.id !== pipeId);
+      if (delta) {
+        comps = comps.map((c) => (c.id !== existingId && c[axis] > line ? { ...c, [axis]: c[axis] + delta } : c));
+        pipes = pipes.map((p) => {
+          if (p.mid == null) return p;
+          const pr = cv.routeOf(p.id);
+          return pr && pr.axis === axis && p.mid > line ? { ...p, mid: p.mid + delta } : p;
+        });
+      }
+      const pos = { x: leg.x, y: leg.y };
+      pos[axis] += delta / 2;
+      const id = existing ? existing.id : nextId(m.comps, 'c');
+      const comp = existing
+        ? { ...existing, x: snap(pos.x), y: snap(pos.y), rot }
+        : { id, type, x: snap(pos.x), y: snap(pos.y), rot, name: '', p: defaultParams(type) };
+      comps = existing ? comps.map((c) => (c.id === id ? comp : c)) : [...comps, comp];
+
+      const [p0, p1] = ports;
+      const first = rev ? pipe.to : pipe.from;
+      const second = rev ? pipe.from : pipe.to;
+      const base = { mat: pipe.mat, size: pipe.size, ins: pipe.ins, env: pipe.env };
+      const half = Math.max(0.05, Math.round((pipe.len / 2) * 100) / 100);
+      const pa = { id: nextId(pipes, 'p'), from: first, to: { c: id, p: p0.id }, ...base, len: half, elbows: Math.floor((pipe.elbows || 0) / 2) };
+      const pb = {
+        id: nextId([...pipes, pa], 'p'),
+        from: { c: id, p: p1.id },
+        to: second,
+        ...base,
+        len: half,
+        elbows: Math.ceil((pipe.elbows || 0) / 2),
+      };
+      commit({ ...m, comps, pipes: [...pipes, pa, pb] });
+      setSel({ comps: [id], pipe: null });
+      return true;
+    },
+    [commit]
+  );
+
   const moveComps = useCallback(
     (ids, dx, dy) => {
       const m = modelRef.current;
+      if (ids.length === 1 && canvasRef.current) {
+        // A free part dropped onto a pipe is spliced into it.
+        const c = m.comps.find((x) => x.id === ids[0]);
+        const free = c && !m.pipes.some((p) => p.from.c === c.id || p.to.c === c.id);
+        if (free) {
+          const near = canvasRef.current.nearestPipe(c.x + dx, c.y + dy);
+          if (near && insertIntoPipe(near, null, c.id)) return;
+        }
+      }
       const set = new Set(ids);
       commit({ ...m, comps: m.comps.map((c) => (set.has(c.id) ? { ...c, x: c.x + dx, y: c.y + dy } : c)) });
     },
-    [commit]
+    [commit, insertIntoPipe]
   );
 
   const connect = useCallback(
@@ -240,54 +318,6 @@ export default function HydroSim() {
       const pipe = { id: nextId(m.pipes, 'p'), from, to, ...lastPipe.current, len, elbows: 0 };
       commit({ ...m, pipes: [...m.pipes, pipe] });
       setSel({ comps: [], pipe: pipe.id });
-    },
-    [commit]
-  );
-
-  const insertIntoPipe = useCallback(
-    (pipeId, type) => {
-      const m = modelRef.current;
-      const pipe = m.pipes.find((p) => p.id === pipeId);
-      const def = TYPES[type];
-      const r = canvasRef.current && canvasRef.current.routeOf(pipeId);
-      if (!pipe || !def || !r) return false;
-      const proto = { id: 'tmp', type, x: 0, y: 0, rot: 0, p: defaultParams(type) };
-      const ports = portsOf(proto);
-      if (ports.length < 2) return false;
-      const leg = longestLeg(r.pts);
-      // Follow the actual flow direction so pumps and check valves point the right way.
-      const e = simRef.current.net.pipeEdges[pipeId];
-      const rev = e && e.Q < -1e-9;
-      let dx = leg.dx;
-      let dy = leg.dy;
-      if (rev) {
-        dx = -dx;
-        dy = -dy;
-      }
-      let rot = 0;
-      if (leg.horizontal) rot = dx >= 0 ? 0 : 2;
-      else rot = dy >= 0 ? 1 : 3;
-      // Parts whose first two ports are not in line (elbow, mixing valve) keep rot as a best guess.
-      const comp = { id: nextId(m.comps, 'c'), type, x: snap(leg.x), y: snap(leg.y), rot, name: '', p: defaultParams(type) };
-      const [p0, p1] = ports;
-      const first = rev ? pipe.to : pipe.from;
-      const second = rev ? pipe.from : pipe.to;
-      const base = { mat: pipe.mat, size: pipe.size, ins: pipe.ins, env: pipe.env };
-      const half = Math.max(0.05, Math.round((pipe.len / 2) * 100) / 100);
-      const pipes = m.pipes.filter((p) => p.id !== pipeId);
-      const idA = nextId(pipes, 'p');
-      const pa = { id: idA, from: first, to: { c: comp.id, p: p0.id }, ...base, len: half, elbows: Math.floor((pipe.elbows || 0) / 2) };
-      const pb = {
-        id: nextId([...pipes, pa], 'p'),
-        from: { c: comp.id, p: p1.id },
-        to: second,
-        ...base,
-        len: half,
-        elbows: Math.ceil((pipe.elbows || 0) / 2),
-      };
-      commit({ ...m, comps: [...m.comps, comp], pipes: [...pipes, pa, pb] });
-      setSel({ comps: [comp.id], pipe: null });
-      return true;
     },
     [commit]
   );

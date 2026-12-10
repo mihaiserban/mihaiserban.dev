@@ -66,6 +66,8 @@ export default function HydroSim() {
   const [labels, setLabels] = useState({ flow: true, temp: true });
   const [, setTick] = useState(0);
   const [fitKey, setFitKey] = useState(0);
+  const [tool, setTool] = useState('select'); // 'select' draws a selection box, 'pan' drags the view
+  const [spaceDown, setSpaceDown] = useState(false);
 
   const simRef = useRef(null);
   const modelRef = useRef(null);
@@ -338,20 +340,34 @@ export default function HydroSim() {
     [commit]
   );
 
+  // Move parts. `drop` is set when the move ends a drag, so a free part let go
+  // on a pipe is spliced into it; keyboard nudges pass a history tag instead.
   const moveComps = useCallback(
-    (ids, dx, dy) => {
+    (ids, dx, dy, opts = {}) => {
       const m = modelRef.current;
-      if (ids.length === 1 && canvasRef.current) {
-        // A free part dropped onto a pipe is spliced into it.
+      if (!ids.length || (!dx && !dy)) return;
+      const cv = canvasRef.current;
+      if (opts.drop && ids.length === 1 && cv) {
         const c = m.comps.find((x) => x.id === ids[0]);
         const free = c && !m.pipes.some((p) => p.from.c === c.id || p.to.c === c.id);
         if (free) {
-          const near = canvasRef.current.nearestPipe(c.x + dx, c.y + dy);
+          const near = cv.nearestPipe(c.x + dx, c.y + dy);
           if (near && insertIntoPipe(near, null, c.id)) return;
         }
       }
       const set = new Set(ids);
-      commit({ ...m, comps: m.comps.map((c) => (set.has(c.id) ? { ...c, x: c.x + dx, y: c.y + dy } : c)) });
+      // Hand-placed pipe bends travel with the group when both ends move.
+      const pipes = m.pipes.map((p) => {
+        if (p.mid == null || !set.has(p.from.c) || !set.has(p.to.c)) return p;
+        const pr = cv && cv.routeOf(p.id);
+        if (!pr || !pr.axis) return p;
+        const d = pr.axis === 'x' ? dx : dy;
+        return d ? { ...p, mid: p.mid + d } : p;
+      });
+      commit(
+        { ...m, comps: m.comps.map((c) => (set.has(c.id) ? { ...c, x: c.x + dx, y: c.y + dy } : c)), pipes },
+        { tag: opts.tag }
+      );
     },
     [commit, insertIntoPipe]
   );
@@ -505,9 +521,13 @@ export default function HydroSim() {
   // ---- keyboard -------------------------------------------------------------
   useEffect(() => {
     if (!ready) return undefined;
-    const onKey = (e) => {
+    const typing = (e) => {
       const tag = (e.target.tagName || '').toLowerCase();
-      if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+      return tag === 'input' || tag === 'select' || tag === 'textarea';
+    };
+    const ARROWS = { arrowup: [0, -1], arrowdown: [0, 1], arrowleft: [-1, 0], arrowright: [1, 0] };
+    const onKey = (e) => {
+      if (typing(e)) return;
       const mod = e.metaKey || e.ctrlKey;
       const k = e.key.toLowerCase();
       if (mod && k === 'z') {
@@ -520,19 +540,43 @@ export default function HydroSim() {
       } else if (mod && k === 'd') {
         e.preventDefault();
         duplicateSelection();
-      } else if (!mod && (k === 'delete' || k === 'backspace')) {
+      } else if (mod && k === 'a') {
+        e.preventDefault();
+        setSel({ comps: modelRef.current.comps.map((c) => c.id), pipe: null });
+      } else if (mod) {
+        // leave other shortcuts to the browser
+      } else if (k === 'delete' || k === 'backspace') {
         e.preventDefault();
         removeSelection();
-      } else if (!mod && k === 'r') rotateSelection();
+      } else if (ARROWS[k]) {
+        const ids = selRef.current.comps;
+        if (!ids.length) return;
+        e.preventDefault();
+        const step = GRID * (e.shiftKey ? 5 : 1);
+        moveComps(ids, ARROWS[k][0] * step, ARROWS[k][1] * step, { tag: 'nudge' });
+      } else if (k === 'r') rotateSelection();
+      else if (k === 'v') setTool('select');
+      else if (k === 'h') setTool('pan');
+      else if (k === 'p') setRunning((r) => !r);
       else if (k === 'escape') setSel({ comps: [], pipe: null });
       else if (k === ' ') {
         e.preventDefault();
-        setRunning((r) => !r);
+        setSpaceDown(true);
       }
     };
+    const onKeyUp = (e) => {
+      if (e.key === ' ') setSpaceDown(false);
+    };
+    const onBlur = () => setSpaceDown(false);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [ready, undo, redo, duplicateSelection, removeSelection, rotateSelection]);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [ready, undo, redo, duplicateSelection, removeSelection, rotateSelection, moveComps]);
 
   if (!ready || !model) return <div className="hs-root hs-loading">{tr(lang, 'loading')}</div>;
 
@@ -599,6 +643,14 @@ export default function HydroSim() {
           <button type="button" className="hs-btn" onClick={() => canvasRef.current && canvasRef.current.fit()} title={tr(lang, 'fit')}>
             ⤢
           </button>
+          <div className="hs-seg" role="group" aria-label={tr(lang, 'tool')}>
+            <button type="button" className={`hs-btn${tool === 'select' ? ' hs-active' : ''}`} aria-pressed={tool === 'select'} onClick={() => setTool('select')} title={tr(lang, 'toolSelect')}>
+              ⬚
+            </button>
+            <button type="button" className={`hs-btn${tool === 'pan' ? ' hs-active' : ''}`} aria-pressed={tool === 'pan'} onClick={() => setTool('pan')} title={tr(lang, 'toolPan')}>
+              ✥
+            </button>
+          </div>
           <label className="hs-inline hs-checks">
             <span>{tr(lang, 'labels')}</span>
             <label>
@@ -644,7 +696,8 @@ export default function HydroSim() {
             labels={labels}
             running={running}
             onSelect={setSel}
-            onMove={moveComps}
+            tool={spaceDown ? 'pan' : tool}
+            onMove={(ids, dx, dy) => moveComps(ids, dx, dy, { drop: true })}
             onConnect={connect}
             onDropType={addComp}
             onPipeMid={(id, mid) => patchPipe(id, { mid })}

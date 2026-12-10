@@ -34,7 +34,7 @@ export function computeRoutes(model) {
 }
 
 const Canvas = forwardRef(function Canvas(
-  { model, sim, sel, lang, labels, running, onSelect, onMove, onConnect, onDropType, onPipeMid, onToggle },
+  { model, sim, sel, lang, labels, running, tool, onSelect, onMove, onConnect, onDropType, onPipeMid, onToggle },
   ref
 ) {
   const svgRef = useRef(null);
@@ -160,8 +160,14 @@ const Canvas = forwardRef(function Canvas(
     const t = e.target.closest('[data-port],[data-mid],[data-comp],[data-pipe]');
     const w = toWorld(e.clientX, e.clientY);
     svgRef.current.setPointerCapture(e.pointerId);
-    if (e.button === 1 || !t) {
+    const onPort = t && t.dataset.port;
+    if (e.button === 1 || (tool === 'pan' && !onPort)) {
       setDrag({ kind: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false });
+      return;
+    }
+    if (!t) {
+      // Dragging over empty canvas draws a selection rectangle.
+      setDrag({ kind: 'marquee', x0: w.x, y0: w.y, x1: w.x, y1: w.y, add: e.shiftKey, moved: false });
       return;
     }
     if (t.dataset.port) {
@@ -210,6 +216,9 @@ const Canvas = forwardRef(function Canvas(
       const dy = e.clientY - d.sy;
       if (!d.moved && Math.abs(dx) + Math.abs(dy) > 3) setDrag({ ...d, moved: true });
       setView((v) => ({ ...v, x: d.vx + dx, y: d.vy + dy }));
+    } else if (d.kind === 'marquee') {
+      const moved = d.moved || Math.abs(w.x - d.x0) + Math.abs(w.y - d.y0) > 4 / viewRef.current.k;
+      setDrag({ ...d, x1: w.x, y1: w.y, moved });
     } else if (d.kind === 'move') {
       const dx = snap(w.x - d.sx);
       const dy = snap(w.y - d.sy);
@@ -231,6 +240,22 @@ const Canvas = forwardRef(function Canvas(
     const w = toWorld(e.clientX, e.clientY);
     if (d.kind === 'pan') {
       if (!d.moved) onSelect({ comps: [], pipe: null });
+    } else if (d.kind === 'marquee') {
+      if (!d.moved) {
+        if (!d.add) onSelect({ comps: [], pipe: null });
+        return;
+      }
+      const x0 = Math.min(d.x0, d.x1);
+      const x1 = Math.max(d.x0, d.x1);
+      const y0 = Math.min(d.y0, d.y1);
+      const y1 = Math.max(d.y0, d.y1);
+      const hit = model.comps
+        .filter((c) => {
+          const b = compBox(c, TYPES[c.type]);
+          return b.x < x1 && b.x + b.w > x0 && b.y < y1 && b.y + b.h > y0;
+        })
+        .map((c) => c.id);
+      onSelect({ comps: d.add ? [...new Set([...sel.comps, ...hit])] : hit, pipe: null });
     } else if (d.kind === 'move') {
       if (d.dx || d.dy) onMove(d.ids, d.dx, d.dy);
     } else if (d.kind === 'connect') {
@@ -277,7 +302,7 @@ const Canvas = forwardRef(function Canvas(
   return (
     <svg
       ref={svgRef}
-      className={`hs-canvas${running ? '' : ' hs-paused'}${drag && drag.kind === 'pan' ? ' hs-grabbing' : ''}`}
+      className={`hs-canvas${running ? '' : ' hs-paused'}${tool === 'pan' ? ' hs-tool-pan' : ''}${drag && drag.kind === 'pan' ? ' hs-grabbing' : ''}`}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -419,6 +444,17 @@ const Canvas = forwardRef(function Canvas(
           );
         })}
         {connectLine}
+        {drag && drag.kind === 'marquee' && drag.moved && (
+          <rect
+            className="hs-marquee"
+            x={Math.min(drag.x0, drag.x1)}
+            y={Math.min(drag.y0, drag.y1)}
+            width={Math.abs(drag.x1 - drag.x0)}
+            height={Math.abs(drag.y1 - drag.y0)}
+            strokeWidth={1.2 / view.k}
+            strokeDasharray={`${4 / view.k} ${3 / view.k}`}
+          />
+        )}
       </g>
     </svg>
   );

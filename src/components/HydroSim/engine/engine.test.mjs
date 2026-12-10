@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import { createSimulator } from './simulator.js';
-import { makeTemplate } from './templates.js';
+import { makeTemplate, TEMPLATES } from './templates.js';
 import { rho, CP, mu, frictionFactor } from './physics.js';
 import { TYPES, paramsOf, portsOf } from './catalog.js';
 
@@ -260,20 +260,48 @@ describe('thermal', () => {
 });
 
 describe('house template', () => {
-  it('as built: recirculation is blocked while no tap is open', () => {
-    const sim = createSimulator(makeTemplate('mine'));
+  it('templates never reuse a part id (ids name the hydraulic nodes)', () => {
+    TEMPLATES.forEach((t) => {
+      const ids = makeTemplate(t.id).comps.map((c) => c.id);
+      assert.strictEqual(new Set(ids).size, ids.length, t.id);
+    });
+  });
+
+  it('as first plumbed: recirculation is blocked while no tap is open', () => {
+    const sim = createSimulator(makeTemplate('mine-asbuilt'));
     sim.advance(1800, 2);
     assert.ok(Math.abs(sim.net.rts.pr.edges.main.Q) * 60000 < 0.1);
     assert.ok(sim.warnings.some((w) => w.comp === 'pr'));
-    assert.ok(sim.net.rts.tap2.edges.main.cells[0] < 25);
+    assert.ok(sim.net.rts.mx.edges.mix.cells[0] < 25);
   });
 
-  it('with the return also tied to the cylinder: the loop stays hot', () => {
-    const sim = createSimulator(makeTemplate('mine-fixed'));
+  it('recirculation through the ESBE valve: the loop holds the set temperature with no draw', () => {
+    const sim = createSimulator(makeTemplate('mine'));
     sim.advance(1800, 2);
-    assert.ok(Math.abs(sim.net.rts.pr.edges.main.Q) * 60000 > 1);
-    assert.ok(sim.net.rts.mx.edges.mix.cells[0] > 42);
-    assert.ok(!sim.warnings.some((w) => w.comp === 'pr'));
+    const r = sim.net.rts;
+    const lpm = (e) => e.Q * 60000;
+    assert.ok(lpm(r.pr.edges.main) > 1, `pump ${lpm(r.pr.edges.main)}`);
+    assert.ok(Math.abs(r.mx.edges.mix.cells[0] - 45) < 1, `mix ${r.mx.edges.mix.cells[0]}`);
+    assert.ok(r.pr.edges.main.Tm > 38, `return ${r.pr.edges.main.Tm}`);
+    // the return splits between the valve's cold port and the bridge to the cylinder
+    assert.ok(lpm(r.mx.edges.cold) > 0.2 && Math.abs(lpm(r.vb.edges.main)) > 0.2);
+    assert.ok(Math.abs(lpm(r.pr.edges.main) - lpm(r.mx.edges.cold) - Math.abs(lpm(r.vb.edges.main))) < 0.02);
+    // nothing is drawn from, or pushed back into, the mains; both check valves stay shut
+    assert.ok(Math.abs(lpm(r.m.edges.main)) < 0.05, `mains ${lpm(r.m.edges.main)}`);
+    assert.ok(!sim.warnings.some((w) => ['pr', 'svd', 'evd', 'sv'].includes(w.comp)), JSON.stringify(sim.warnings));
+  });
+
+  it('recirculation through the ESBE valve: a draw is not throttled by the bridge valve', () => {
+    let model = setP(makeTemplate('mine'), 'tap2', { open: 100 });
+    const open = createSimulator(model);
+    open.advance(120, 1);
+    model = setP(model, 'vb', { kv: 0.1 });
+    const pinched = createSimulator(model);
+    pinched.advance(120, 1);
+    const q = (s) => s.net.rts.tap2.edges.main.Q * 60000;
+    assert.ok(q(open) > 8, `draw ${q(open)}`);
+    assert.ok(Math.abs(q(open) - q(pinched)) / q(open) < 0.05, `${q(open)} vs ${q(pinched)}`);
+    assert.ok(Math.abs(open.net.rts.tap2.edges.main.cells[0] - 45) < 1.5);
   });
 
   it('heat pump reaches a plausible duty with both floor zones', () => {

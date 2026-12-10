@@ -125,6 +125,15 @@ const About = (props) => {
           >
             Design Pattern Generator
           </Link>
+          <Link
+            aria-label="Head over to the hydronic system simulator"
+            to="/hydronic-simulator"
+            className={classNames("menuLink mt-1", {
+              active: currentPath === "/hydronic-simulator",
+            })}
+          >
+            Hydronic Simulator
+          </Link>
         </div>
 
         <div className="mt-10 socialIcons">

@@ -77,5 +77,8 @@
     "static",
     "personal"
   ],
-  "license": "MIT"
+  "license": "MIT",
+  "overrides": {
+    "sharp": "$sharp"
+  }
 }

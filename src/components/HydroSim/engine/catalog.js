@@ -19,6 +19,7 @@ const KV = {
   ball: { 15: 16, 20: 30, 25: 45, 32: 75, 40: 110 },
   zone: { 15: 3.5, 20: 6, 25: 9, 32: 13, 40: 18 },
   check: { 15: 4, 20: 7.5, 25: 12, 32: 19, 40: 28 },
+  swing: { 15: 6, 20: 11, 25: 18, 32: 28, 40: 42 },
   filterY: { 15: 3.5, 20: 6.5, 25: 10.5, 32: 16, 40: 24 },
   mag: { 15: 5, 20: 8, 25: 12, 32: 20, 40: 28 },
   airsep: { 15: 6, 20: 10, 25: 16, 32: 25, 40: 36 },
@@ -766,7 +767,7 @@ def({
 def({
   type: 'check',
   cat: 'valve',
-  name: L('Supapă de sens', 'Check valve'),
+  name: L('Supapă de sens (cu arc)', 'Spring check valve'),
   short: L('Sens', 'Check'),
   w: 40,
   h: 40,
@@ -776,6 +777,29 @@ def({
     pDn(25),
     pKv('check'),
     { k: 'crack', t: 'n', u: 'kPa', def: 2, min: 0, max: 50, step: 0.5, l: L('Presiune de deschidere', 'Cracking pressure'), typical: true },
+  ],
+  build(B, p) {
+    inline(B, p, { kind: 'check', crack: p.crack * 1000 });
+  },
+  read(rt, sim) {
+    const e = rt.edges.main;
+    return [[L('Stare', 'State'), e.Q > 1e-7 ? L('deschisă', 'open') : L('închisă', 'closed')], ...flowRows(rt, sim)];
+  },
+});
+
+def({
+  type: 'check_swing',
+  cat: 'valve',
+  name: L('Clapetă de sens', 'Swing check valve'),
+  short: L('Clapetă', 'Swing check'),
+  w: 40,
+  h: 40,
+  flowDir: true,
+  ports: P2,
+  params: [
+    pDn(25),
+    pKv('swing'),
+    { k: 'crack', t: 'n', u: 'kPa', def: 0.3, min: 0, max: 10, step: 0.1, l: L('Presiune de deschidere', 'Cracking pressure'), typical: true },
   ],
   build(B, p) {
     inline(B, p, { kind: 'check', crack: p.crack * 1000 });
@@ -962,14 +986,47 @@ def({
 def({
   type: 'airsep',
   cat: 'filter',
-  name: L('Separator de aer / aerisitor', 'Air separator / vent'),
-  short: L('Aerisitor', 'Air sep.'),
+  name: L('Separator de aer', 'Air separator'),
+  short: L('Sep. aer', 'Air sep.'),
   w: 40,
   h: 40,
   ports: P2,
   params: [pDn(25), pKv('airsep')],
   build: (B, p) => inline(B, p, { V: bodyVol(p.dn, 0.2) }),
   read: flowRows,
+});
+
+def({
+  type: 'airvent',
+  cat: 'filter',
+  name: L('Aerisitor automat', 'Automatic air vent'),
+  short: L('Aerisitor', 'Air vent'),
+  w: 40,
+  h: 40,
+  ports: [{ id: 'in', x: 0, y: 20, dir: 'S' }],
+  params: [],
+  init: () => ({ pBar: 0, T: 18, on: false }),
+  build() {},
+  control(rt, sim) {
+    const ni = rt.portNodes.in;
+    const n = sim.net.nodes[ni];
+    rt.st.on = sim.net.inc ? (sim.net.inc[ni] || []).length > 0 : false;
+    rt.st.pBar = n.p / BAR;
+    rt.st.T = n.T;
+    return false;
+  },
+  read: (rt) => [
+    [L('Presiune', 'Pressure'), rt.st.on ? `${rt.st.pBar.toFixed(2)} bar` : '–'],
+    [L('Temperatură', 'Temperature'), fmt.t(rt.st.T)],
+  ],
+  warn(rt, sim, push) {
+    if (rt.st.on && rt.st.pBar < 0) {
+      push('warn', L(
+        'Presiune sub cea atmosferică la aerisitor: ar trage aer în instalație.',
+        'Pressure below atmospheric at the air vent: it would draw air into the system.'
+      ));
+    }
+  },
 });
 
 def({
@@ -1352,6 +1409,93 @@ def({
     `${rt.edges.main.Tm.toFixed(1)}° · ${(sim.net.nodes[rt.edges.main.a].p / BAR).toFixed(2)} bar · ${fmt.lpm(rt.edges.main.Q)}`,
 });
 
+const gaugeControl = (rt, sim) => {
+  const e = rt.edges.main;
+  rt.st.pBar = sim.net.nodes[e.a].p / BAR;
+  rt.st.T = e.Tm;
+  return false;
+};
+const pScale = {
+  k: 'pMax',
+  t: 's',
+  def: 4,
+  opts: [4, 6, 10].map((v) => ({ v, l: L(`0–${v} bar`, `0–${v} bar`) })),
+  l: L('Scală presiune', 'Pressure scale'),
+};
+const tScale = {
+  k: 'tMax',
+  t: 's',
+  def: 120,
+  opts: [60, 80, 120].map((v) => ({ v, l: L(`0–${v} °C`, `0–${v} °C`) })),
+  l: L('Scală temperatură', 'Temperature scale'),
+};
+const gaugeBuild = (B, p) => inline(B, p, { kv: KV.ball[p.dn] });
+const gaugeRows = (rt, sim) => {
+  const e = rt.edges.main;
+  return [
+    [L('Debit prin țeavă', 'Flow in pipe'), `${fmt.lpm(e.Q)} · ${fmt.m3h(e.Q)}`],
+    [L('Viteză', 'Velocity'), `${(Math.abs(e.Q) / ((Math.PI * e.dK * e.dK) / 4)).toFixed(2)} m/s`],
+  ];
+};
+
+def({
+  type: 'manometer',
+  cat: 'bound',
+  name: L('Manometru', 'Pressure gauge'),
+  short: L('Manometru', 'Gauge'),
+  w: 40,
+  h: 40,
+  ports: P2,
+  params: [pScale, pDn(25)],
+  init: () => ({ pBar: 0, T: 18 }),
+  build: gaugeBuild,
+  control: gaugeControl,
+  read: (rt, sim) => [
+    [L('Presiune', 'Pressure'), `${rt.st.pBar.toFixed(2)} bar (${(rt.st.pBar * 10.197).toFixed(1)} mCA)`],
+    ...gaugeRows(rt, sim),
+  ],
+  badge: (rt) => `${rt.st.pBar.toFixed(2)} bar`,
+  warn(rt, sim, push) {
+    if (rt.st.pBar > rt.p.pMax) push('warn', L('Presiune peste scala manometrului.', 'Pressure beyond the gauge scale.'));
+  },
+});
+
+def({
+  type: 'thermometer',
+  cat: 'bound',
+  name: L('Termometru', 'Thermometer'),
+  short: L('Termometru', 'Thermometer'),
+  w: 40,
+  h: 40,
+  ports: P2,
+  params: [tScale, pDn(25)],
+  init: () => ({ pBar: 0, T: 18 }),
+  build: gaugeBuild,
+  control: gaugeControl,
+  read: (rt, sim) => [[L('Temperatură', 'Temperature'), fmt.t(rt.st.T)], ...gaugeRows(rt, sim)],
+  badge: (rt) => `${rt.st.T.toFixed(1)}°`,
+});
+
+def({
+  type: 'thermomanometer',
+  cat: 'bound',
+  name: L('Termomanometru', 'Combined temperature / pressure gauge'),
+  short: L('Termomanometru', 'T/P gauge'),
+  w: 40,
+  h: 40,
+  ports: P2,
+  params: [pScale, tScale, pDn(25)],
+  init: () => ({ pBar: 0, T: 18 }),
+  build: gaugeBuild,
+  control: gaugeControl,
+  read: (rt, sim) => [
+    [L('Temperatură', 'Temperature'), fmt.t(rt.st.T)],
+    [L('Presiune', 'Pressure'), `${rt.st.pBar.toFixed(2)} bar (${(rt.st.pBar * 10.197).toFixed(1)} mCA)`],
+    ...gaugeRows(rt, sim),
+  ],
+  badge: (rt) => `${rt.st.T.toFixed(1)}° · ${rt.st.pBar.toFixed(2)} bar`,
+});
+
 // ---- helpers used by the editor and the network builder ---------------------
 export function portsOf(comp) {
   const d = TYPES[comp.type];
@@ -1395,6 +1539,10 @@ const TRENDS = {
   mix3: (rt) => ({ unit: '°C', s: [[L('Amestec', 'Mixed'), rt.edges.mix.cells[0]]] }),
   tap: (rt) => ({ unit: '°C', s: [[L('La robinet', 'At outlet'), rt.edges.main.cells[0]]] }),
   sensor: (rt) => ({ unit: '°C', s: [[L('Temperatură', 'Temperature'), rt.edges.main.Tm]] }),
+  thermometer: (rt) => ({ unit: '°C', s: [[L('Temperatură', 'Temperature'), rt.st.T]] }),
+  thermomanometer: (rt) => ({ unit: '°C', s: [[L('Temperatură', 'Temperature'), rt.st.T]] }),
+  manometer: (rt) => ({ unit: 'bar', minSpan: 0.2, s: [[L('Presiune', 'Pressure'), rt.st.pBar]] }),
+  airvent: (rt) => (rt.st.on ? { unit: 'bar', minSpan: 0.2, s: [[L('Presiune', 'Pressure'), rt.st.pBar]] } : null),
   heater: (rt, sim) => ({ unit: '°C', s: [[L('Ieșire', 'Outlet'), edgeOutT(rt.edges.main)], [L('Intrare', 'Inlet'), edgeIn(sim, rt.edges.main).T]] }),
   exp: (rt, sim) => ({ unit: 'bar', minSpan: 0.2, s: [[L('Presiune', 'Pressure'), sim.net.nodes[rt.edges.main.a].p / BAR]] }),
 };

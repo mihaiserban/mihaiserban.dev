@@ -252,17 +252,30 @@ export function solveHydraulics(net, opts = {}) {
       const d = Float64Array.from(F);
       const A = Float64Array.from(J);
       if (!solveDense(A, d, n)) break;
+      // Backtracking line search. A full Newton step on a square-root-like
+      // element can land on the mirror image of the current point (same
+      // residual, opposite sign), so a step that fails to at least halve the
+      // residual is compared against shorter ones and the best is taken.
       let lambda = 1;
       let next = null;
+      let bestLambda = 0;
       for (let ls = 0; ls < 24; ls += 1) {
         for (let i = 0; i < N; i += 1) trial[i] = idx[i] >= 0 ? p[i] - lambda * d[idx[i]] : p[i];
         const r2 = residual(trial, false);
-        if (r2.norm2 < res.norm2 * (1 - 1e-4 * lambda) || r2.max < tol) {
+        if (r2.max < tol) {
           next = r2;
+          bestLambda = lambda;
           break;
         }
+        const improves = r2.norm2 < res.norm2 * (1 - 1e-4 * lambda);
+        if (improves && (!next || r2.norm2 < next.norm2)) {
+          next = r2;
+          bestLambda = lambda;
+        } else if (next) break; // shorter steps stopped helping
+        if (next && next.norm2 < 0.25 * res.norm2) break;
         lambda *= 0.5;
       }
+      if (next) for (let i = 0; i < N; i += 1) trial[i] = idx[i] >= 0 ? p[i] - bestLambda * d[idx[i]] : p[i];
       if (!next) {
         residual(p, false);
         break;

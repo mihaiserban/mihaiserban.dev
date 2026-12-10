@@ -6,7 +6,8 @@ import { normalizeEnv } from './engine/network.js';
 import Canvas from './Canvas';
 import Palette from './Palette';
 import Inspector, { NumInput } from './Inspector';
-import { snap, longestLeg, portWorld, tempColor, TEMP_STOPS, GRID } from './geometry';
+import { snap, longestLeg, portWorld, rotDir, tempColor, TEMP_STOPS, GRID } from './geometry';
+import { pipeDims } from './engine/physics.js';
 import { tr, lx } from './i18n';
 
 const STORAGE_KEY = 'hydroSim.v1';
@@ -14,6 +15,18 @@ const SPEEDS = [1, 10, 60, 600, 3600];
 const DEFAULT_PIPE = { mat: 'pex', size: '26x3', ins: 9, env: 'tech' };
 
 const isValidModel = (m) => m && Array.isArray(m.comps) && Array.isArray(m.pipes) && m.comps.every((c) => TYPES[c.type]);
+
+const DIRS = ['N', 'E', 'S', 'W'];
+
+// Nominal size that matches a pipe's bore, so inserted parts fit the line they go into.
+const dnForPipe = (pipe) => {
+  const d = pipeDims(pipe).d * 1000;
+  if (d < 14) return 15;
+  if (d < 18) return 20;
+  if (d < 23) return 25;
+  if (d < 30) return 32;
+  return 40;
+};
 
 const nextId = (list, prefix) => {
   const used = new Set(list.map((x) => x.id));
@@ -219,7 +232,9 @@ export default function HydroSim() {
 
   // Splice a part into a pipe. `existingId` re-uses a free part already on the
   // canvas (dropped onto the pipe) instead of creating a new one. When the pipe
-  // is too short for the part, everything beyond it is pushed along to make room.
+  // is too short, everything beyond it is pushed along to make room. A part with
+  // a single port (air vent, expansion vessel, tap...) is hung on a tee that is
+  // inserted for it.
   const insertIntoPipe = useCallback(
     (pipeId, type, existingId) => {
       const m = modelRef.current;
@@ -230,22 +245,18 @@ export default function HydroSim() {
       const r = cv && cv.routeOf(pipeId);
       if (!pipe || !def || !r) return false;
       if (existing && m.pipes.some((p) => p.from.c === existing.id || p.to.c === existing.id)) return false;
-      const proto = existing || { id: 'tmp', type, x: 0, y: 0, rot: 0, p: defaultParams(type) };
+      const proto = existing || { id: 'tmp', type: def.type, x: 0, y: 0, rot: 0, p: defaultParams(def.type) };
       const ports = portsOf(proto);
-      if (ports.length < 2) return false;
+      if (!ports.length) return false;
+      const single = ports.length === 1;
       const leg = longestLeg(r.pts);
-      // Follow the actual flow direction so pumps and check valves point the right way.
-      const e = simRef.current.net.pipeEdges[pipeId];
-      const rev = e && e.Q < -1e-9;
-      const dx = rev ? -leg.dx : leg.dx;
-      const dy = rev ? -leg.dy : leg.dy;
-      let rot = 0;
-      if (leg.horizontal) rot = dx >= 0 ? 0 : 2;
-      else rot = dy >= 0 ? 1 : 3;
+      const dn = dnForPipe(pipe);
+      const withDn = (t) => (TYPES[t].params.some((ps) => ps.k === 'dn') ? { ...defaultParams(t), dn } : defaultParams(t));
 
+      // Make room along the pipe for the part (or for its tee).
       const axis = leg.horizontal ? 'x' : 'y';
       const line = leg[axis];
-      const deficit = def.w + 2 * GRID - leg.len;
+      const deficit = (single ? TYPES.tee.w : def.w) + 2 * GRID - leg.len;
       const delta = deficit > 0 ? Math.ceil(deficit / GRID) * GRID : 0;
       let comps = m.comps;
       let pipes = m.pipes.filter((p) => p.id !== pipeId);
@@ -259,27 +270,68 @@ export default function HydroSim() {
       }
       const pos = { x: leg.x, y: leg.y };
       pos[axis] += delta / 2;
-      const id = existing ? existing.id : nextId(m.comps, 'c');
-      const comp = existing
-        ? { ...existing, x: snap(pos.x), y: snap(pos.y), rot }
-        : { id, type, x: snap(pos.x), y: snap(pos.y), rot, name: '', p: defaultParams(type) };
-      comps = existing ? comps.map((c) => (c.id === id ? comp : c)) : [...comps, comp];
+      pos.x = snap(pos.x);
+      pos.y = snap(pos.y);
 
-      const [p0, p1] = ports;
-      const first = rev ? pipe.to : pipe.from;
-      const second = rev ? pipe.from : pipe.to;
       const base = { mat: pipe.mat, size: pipe.size, ins: pipe.ins, env: pipe.env };
       const half = Math.max(0.05, Math.round((pipe.len / 2) * 100) / 100);
-      const pa = { id: nextId(pipes, 'p'), from: first, to: { c: id, p: p0.id }, ...base, len: half, elbows: Math.floor((pipe.elbows || 0) / 2) };
-      const pb = {
-        id: nextId([...pipes, pa], 'p'),
-        from: { c: id, p: p1.id },
-        to: second,
-        ...base,
-        len: half,
-        elbows: Math.ceil((pipe.elbows || 0) / 2),
+      const added = [];
+      const link = (from, to, extra) => {
+        const np = { id: nextId([...pipes, ...added], 'p'), from, to, ...base, len: half, elbows: 0, ...extra };
+        added.push(np);
       };
-      commit({ ...m, comps, pipes: [...pipes, pa, pb] });
+      const id = existing ? existing.id : nextId(m.comps, 'c');
+      let comp;
+
+      if (single) {
+        // Tee in the pipe, part on its branch: above the pipe if its port points
+        // down, otherwise below (or to the right of a vertical pipe).
+        const pdir = ports[0].dir;
+        let teeRot;
+        let side;
+        let face;
+        if (!leg.horizontal) {
+          teeRot = 3;
+          side = [1, 0];
+          face = 'W';
+        } else if (pdir === 'S') {
+          teeRot = 2;
+          side = [0, -1];
+          face = 'S';
+        } else {
+          teeRot = 0;
+          side = [0, 1];
+          face = 'N';
+        }
+        const rot = (DIRS.indexOf(face) - DIRS.indexOf(pdir)) & 3;
+        const off = 2 * GRID + Math.max(Math.abs(ports[0].x), Math.abs(ports[0].y));
+        const teeId = nextId(existing ? m.comps : [...m.comps, { id }], 'c');
+        const tee = { id: teeId, type: 'tee', x: pos.x, y: pos.y, rot: teeRot, name: '', p: withDn('tee') };
+        const at = { x: pos.x + side[0] * off, y: pos.y + side[1] * off, rot };
+        comp = existing ? { ...existing, ...at } : { id, type: def.type, ...at, name: '', p: withDn(def.type) };
+        comps = existing ? [...comps.map((c) => (c.id === id ? comp : c)), tee] : [...comps, tee, comp];
+        // The run port that looks back along the pipe takes the upstream half.
+        const legDir = leg.horizontal ? (leg.dx >= 0 ? 'E' : 'W') : leg.dy >= 0 ? 'S' : 'N';
+        const aLooksBack = rotDir('W', teeRot) === DIRS[(DIRS.indexOf(legDir) + 2) & 3];
+        link(pipe.from, { c: teeId, p: aLooksBack ? 'a' : 'b' }, { elbows: Math.floor((pipe.elbows || 0) / 2) });
+        link({ c: teeId, p: aLooksBack ? 'b' : 'a' }, pipe.to, { elbows: Math.ceil((pipe.elbows || 0) / 2) });
+        link({ c: teeId, p: 'c' }, { c: id, p: ports[0].id }, { len: 0.3 });
+      } else {
+        // Follow the actual flow direction so pumps and check valves point the right way.
+        const e = simRef.current.net.pipeEdges[pipeId];
+        const rev = e && e.Q < -1e-9;
+        const dx = rev ? -leg.dx : leg.dx;
+        const dy = rev ? -leg.dy : leg.dy;
+        let rot = 0;
+        if (leg.horizontal) rot = dx >= 0 ? 0 : 2;
+        else rot = dy >= 0 ? 1 : 3;
+        comp = existing ? { ...existing, ...pos, rot } : { id, type: def.type, ...pos, rot, name: '', p: withDn(def.type) };
+        comps = existing ? comps.map((c) => (c.id === id ? comp : c)) : [...comps, comp];
+        const [p0, p1] = ports;
+        link(rev ? pipe.to : pipe.from, { c: id, p: p0.id }, { elbows: Math.floor((pipe.elbows || 0) / 2) });
+        link({ c: id, p: p1.id }, rev ? pipe.from : pipe.to, { elbows: Math.ceil((pipe.elbows || 0) / 2) });
+      }
+      commit({ ...m, comps, pipes: [...pipes, ...added] });
       setSel({ comps: [id], pipe: null });
       return true;
     },

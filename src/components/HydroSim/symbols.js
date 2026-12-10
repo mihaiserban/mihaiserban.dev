@@ -48,6 +48,31 @@ const tankLayers = (id, tank, x, y, w, h, rx) => {
 
 const mainT = (rt) => (rt.edges.main ? rt.edges.main.Tm : 18);
 
+// Dial on a pipe. Needles sweep 240 degrees from lower-left (zero) to lower-right (full scale).
+const needle = (frac, color, len, width) => {
+  const a = (-120 + 240 * Math.max(0, Math.min(1, frac))) * (Math.PI / 180);
+  return <line x1="0" y1="-7" x2={Math.sin(a) * len} y2={-7 - Math.cos(a) * len} stroke={color} strokeWidth={width} strokeLinecap="round" />;
+};
+const gauge = (rt, { p, t }) => {
+  const st = rt.st || {};
+  const pMax = rt.p.pMax || 4;
+  const tMax = rt.p.tMax || 120;
+  return (
+    <>
+      <line x1="-20" y1="0" x2="20" y2="0" {...pipeLine(mainT(rt))} />
+      <rect x="-3" y="-1" width="6" height="6" {...body} />
+      <circle cx="0" cy="-7" r="11.5" {...body} />
+      {[0, 0.25, 0.5, 0.75, 1].map((f) => {
+        const a = (-120 + 240 * f) * (Math.PI / 180);
+        return <line key={f} x1={Math.sin(a) * 8.5} y1={-7 - Math.cos(a) * 8.5} x2={Math.sin(a) * 10.5} y2={-7 - Math.cos(a) * 10.5} stroke="currentColor" strokeWidth="1" />;
+      })}
+      {t && needle((st.T ?? 18) / tMax, '#dc2626', p ? 6.5 : 8.5, 1.8)}
+      {p && needle((st.pBar ?? 0) / pMax, 'currentColor', 8.5, 1.5)}
+      <circle cx="0" cy="-7" r="1.6" fill="currentColor" stroke="none" />
+    </>
+  );
+};
+
 export const SYMBOLS = {
   hp: ({ rt, rot }) => {
     const { st, p } = rt;
@@ -377,6 +402,35 @@ export const SYMBOLS = {
       </Upright>
     </>
   ),
+
+  check_swing: ({ rt }) => {
+    const open = rt.edges.main.Q > 1e-7;
+    return (
+      <>
+        {stubs(mainT(rt))}
+        <rect x="-12" y="-9" width="24" height="18" rx="3" {...body} />
+        <circle cx="-3" cy="-9" r="2.2" fill="currentColor" stroke="none" />
+        <line x1="-3" y1="-9" x2="-3" y2="8" {...line} strokeWidth="2.6" transform={`rotate(${open ? -55 : 0} -3 -9)`} />
+        <path d="M3 4 H 9 M 6.5 1.5 L 9 4 L 6.5 6.5" {...line} strokeWidth="1.1" />
+      </>
+    );
+  },
+
+  airvent: () => (
+    <>
+      <line x1="0" y1="20" x2="0" y2="11" {...pipeLine(18)} />
+      <rect x="-8" y="-11" width="16" height="22" rx="4" {...body} />
+      <rect x="-3.5" y="-17" width="7" height="6" rx="1.5" {...body} />
+      <line x1="8" y1="-5" x2="12" y2="-5" {...line} />
+      <circle cx="-2.5" cy="3" r="1.5" fill="currentColor" stroke="none" opacity="0.6" />
+      <circle cx="2.5" cy="-2" r="1.2" fill="currentColor" stroke="none" opacity="0.6" />
+      <circle cx="-1" cy="-6" r="1" fill="currentColor" stroke="none" opacity="0.6" />
+    </>
+  ),
+
+  manometer: ({ rt }) => gauge(rt, { p: true }),
+  thermometer: ({ rt }) => gauge(rt, { t: true }),
+  thermomanometer: ({ rt }) => gauge(rt, { p: true, t: true }),
 };
 
 export function Symbol({ rt, rot }) {
@@ -392,7 +446,7 @@ export function Thumb({ type, def }) {
     def,
     comp: { id: `thumb-${type}` },
     p: PALETTE_P[type] || {},
-    st: { P: 0, pos: 0, slabT: 22, Vw: 0.005, heatOn: false, running: false },
+    st: { P: 0, pos: 0, slabT: 22, Vw: 0.005, heatOn: false, running: false, pBar: 1.5, T: 45 },
     edges: new Proxy({}, { get: () => ({ Q: 1e-4, Tm: 35, n: 1, cells: [35], on: true }) }),
     tank: { n: 10, T: [18, 22, 28, 34, 40, 44, 47, 49, 50, 50] },
   };

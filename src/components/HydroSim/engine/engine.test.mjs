@@ -126,6 +126,33 @@ describe('hydraulics', () => {
     assert.ok(Math.abs(rev.net.rts.t.edges.main.Q) * 60000 < 0.001);
   });
 
+  it('swing check valve blocks reverse flow and opens with less pressure than a spring one', () => {
+    const mk = (type, rev) => ({
+      comps: [comp('m', 'mains', { pBar: 0.02 }), comp('c', type), comp('t', 'tap', { open: 100, kv: 5 })],
+      pipes: rev ? [pipe('m.out', 'c.b'), pipe('c.a', 't.in')] : [pipe('m.out', 'c.a'), pipe('c.b', 't.in')],
+      env,
+    });
+    const flow = (type, rev) => Math.abs(createSimulator(mk(type, rev)).net.rts.t.edges.main.Q) * 60000;
+    assert.ok(flow('check_swing', true) < 0.001);
+    // 2 kPa of supply: exactly the spring valve's cracking pressure, well above the flap's
+    assert.ok(flow('check_swing', false) > 5 * Math.max(0.01, flow('check', false)), `${flow('check_swing', false)} vs ${flow('check', false)}`);
+  });
+
+  it('gauges read the pressure and temperature of the line they sit in', () => {
+    const model = {
+      comps: [comp('m', 'mains', { pBar: 2.5, tC: 12 }), comp('g', 'thermomanometer'), comp('mn', 'manometer'), comp('t', 'tap', { open: 0 }), comp('av', 'airvent'), comp('te', 'tee')],
+      pipes: [pipe('m.out', 'g.a'), pipe('g.b', 'mn.a'), pipe('mn.b', 'te.a'), pipe('te.b', 't.in'), pipe('te.c', 'av.in')],
+      env,
+    };
+    const sim = createSimulator(model);
+    sim.advance(5, 1);
+    assert.ok(Math.abs(sim.net.rts.g.st.pBar - 2.5) < 0.01);
+    assert.ok(Math.abs(sim.net.rts.mn.st.pBar - 2.5) < 0.01);
+    assert.ok(Math.abs(sim.net.rts.av.st.pBar - 2.5) < 0.01);
+    assert.strictEqual(sim.net.rts.av.st.on, true);
+    assert.ok(!sim.warnings.some((w) => w.comp === 'av'));
+  });
+
   it('a shut ball valve stops the circuit and the pump warns', () => {
     const model = {
       comps: [comp('p', 'pump'), comp('v', 'valve_ball', { open: 0 })],

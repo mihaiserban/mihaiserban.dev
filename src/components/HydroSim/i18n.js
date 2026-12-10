@@ -23,7 +23,7 @@ const S = {
   lFlow: ['debit', 'flow'],
   lTemp: ['temperatură', 'temperature'],
   palette: ['Componente', 'Components'],
-  paletteHint: ['Click pentru a adăuga, sau trage pe schemă. Cu o țeavă selectată, click-ul inserează componenta în țeavă.', 'Click to add, or drag onto the canvas. With a pipe selected, a click inserts the part into that pipe.'],
+  paletteHint: ['Click pentru a adăuga, sau trage pe schemă. Trasă peste o țeavă (sau click cu țeava selectată), componenta se inserează în ea; cele cu un singur racord primesc automat un teu.', 'Click to add, or drag onto the canvas. Dropped on a pipe (or clicked with a pipe selected) a part is spliced into it; single-port parts get a tee automatically.'],
   search: ['Caută…', 'Search…'],
   inspector: ['Proprietăți', 'Properties'],
   name: ['Nume', 'Name'],

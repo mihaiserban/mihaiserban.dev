@@ -44,8 +44,21 @@ const Canvas = forwardRef(function Canvas(
   const [drag, setDrag] = useState(null); // {kind:'move'|'pan'|'connect'|'mid', ...}
   const dragRef = useRef(null);
   dragRef.current = drag;
+  // Keep the ref current between pointer events, before React re-renders.
+  const put = (d) => {
+    dragRef.current = d;
+    setDrag(d);
+  };
   const [hoverPort, setHoverPort] = useState(null);
   const lastClick = useRef({ id: null, t: 0 });
+  // Touch: active fingers, and the long-press timer that turns a pan into a selection box.
+  const touches = useRef(new Map());
+  const pressTimer = useRef(null);
+  const clearPress = () => {
+    if (pressTimer.current) clearTimeout(pressTimer.current);
+    pressTimer.current = null;
+  };
+  useEffect(() => clearPress, []);
 
   // Layout with the in-progress drag applied, so pipes follow the parts live.
   const viewModel = useMemo(() => {
@@ -155,30 +168,99 @@ const Canvas = forwardRef(function Canvas(
     return best;
   };
 
+  // Two fingers: zoom around their midpoint and pan with it. Whatever the
+  // first finger had started is dropped without being applied.
+  const startPinch = () => {
+    const [a, b] = [...touches.current.values()];
+    const r = svgRef.current.getBoundingClientRect();
+    clearPress();
+    setHoverPort(null);
+    put({
+      kind: 'pinch',
+      d0: Math.hypot(b.x - a.x, b.y - a.y) || 1,
+      m0: { x: (a.x + b.x) / 2 - r.left, y: (a.y + b.y) / 2 - r.top },
+      v0: { ...viewRef.current },
+    });
+  };
+
+  // One finger. Dragging pans, unless it starts on a port, a pipe handle or a
+  // part that is already selected (those drag as with a mouse). A tap selects
+  // what is under the finger; a long press on empty canvas starts a selection box.
+  const touchDown = (e, t, w) => {
+    const onPort = t && t.dataset.port;
+    const pan = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: viewRef.current.x, vy: viewRef.current.y, moved: false, touch: true };
+    if (onPort && !usedPorts.has(onPort)) {
+      const [c, p] = onPort.split(':');
+      put({ kind: 'connect', from: { c, p }, key: onPort, x: w.x, y: w.y });
+      return;
+    }
+    if (t && t.dataset.mid) {
+      put({ kind: 'mid', pipe: t.dataset.mid, axis: t.dataset.axis, value: null });
+      return;
+    }
+    if (t && t.dataset.comp) {
+      const id = t.dataset.comp;
+      const now = performance.now();
+      if (lastClick.current.id === id && now - lastClick.current.t < 400) {
+        lastClick.current = { id: null, t: 0 };
+        onToggle(id);
+        put({ kind: 'idle' });
+        return;
+      }
+      lastClick.current = { id, t: now };
+      if (tool !== 'pan' && sel.comps.includes(id)) {
+        put({ kind: 'move', ids: sel.comps, sx: w.x, sy: w.y, dx: 0, dy: 0 });
+        return;
+      }
+      put({ ...pan, tapComp: id });
+      return;
+    }
+    if (t && t.dataset.pipe) {
+      put({ ...pan, tapPipe: t.dataset.pipe });
+      return;
+    }
+    put(pan);
+    if (tool === 'pan') return;
+    clearPress();
+    pressTimer.current = setTimeout(() => {
+      pressTimer.current = null;
+      const d = dragRef.current;
+      if (!d || d.kind !== 'pan' || d.moved || touches.current.size !== 1) return;
+      if (navigator.vibrate) navigator.vibrate(10);
+      put({ kind: 'marquee', x0: w.x, y0: w.y, x1: w.x, y1: w.y, add: false, moved: false });
+    }, 450);
+  };
+
   const onPointerDown = (e) => {
     if (e.button !== 0 && e.button !== 1) return;
     const t = e.target.closest('[data-port],[data-mid],[data-comp],[data-pipe]');
     const w = toWorld(e.clientX, e.clientY);
     svgRef.current.setPointerCapture(e.pointerId);
+    if (e.pointerType === 'touch') {
+      touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.current.size >= 2) startPinch();
+      else touchDown(e, t, w);
+      return;
+    }
     const onPort = t && t.dataset.port;
     if (e.button === 1 || (tool === 'pan' && !onPort)) {
-      setDrag({ kind: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false });
+      put({ kind: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false });
       return;
     }
     if (!t) {
       // Dragging over empty canvas draws a selection rectangle.
-      setDrag({ kind: 'marquee', x0: w.x, y0: w.y, x1: w.x, y1: w.y, add: e.shiftKey, moved: false });
+      put({ kind: 'marquee', x0: w.x, y0: w.y, x1: w.x, y1: w.y, add: e.shiftKey, moved: false });
       return;
     }
     if (t.dataset.port) {
       if (usedPorts.has(t.dataset.port)) return;
       const [c, p] = t.dataset.port.split(':');
-      setDrag({ kind: 'connect', from: { c, p }, key: t.dataset.port, x: w.x, y: w.y });
+      put({ kind: 'connect', from: { c, p }, key: t.dataset.port, x: w.x, y: w.y });
       return;
     }
     if (t.dataset.mid) {
       onSelect({ comps: [], pipe: t.dataset.mid });
-      setDrag({ kind: 'mid', pipe: t.dataset.mid, axis: t.dataset.axis, value: null });
+      put({ kind: 'mid', pipe: t.dataset.mid, axis: t.dataset.axis, value: null });
       return;
     }
     if (t.dataset.comp) {
@@ -201,45 +283,73 @@ const Canvas = forwardRef(function Canvas(
       }
       ids = sel.comps.includes(id) ? sel.comps : [id];
       if (!sel.comps.includes(id)) onSelect({ comps: ids, pipe: null });
-      setDrag({ kind: 'move', ids, sx: w.x, sy: w.y, dx: 0, dy: 0 });
+      put({ kind: 'move', ids, sx: w.x, sy: w.y, dx: 0, dy: 0 });
       return;
     }
     if (t.dataset.pipe) onSelect({ comps: [], pipe: t.dataset.pipe });
   };
 
   const onPointerMove = (e) => {
+    if (e.pointerType === 'touch' && touches.current.has(e.pointerId)) {
+      touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
     const d = dragRef.current;
     const w = toWorld(e.clientX, e.clientY);
     if (!d) return;
-    if (d.kind === 'pan') {
+    if (d.kind === 'pinch') {
+      if (touches.current.size < 2) return;
+      const [a, b] = [...touches.current.values()];
+      const r = svgRef.current.getBoundingClientRect();
+      const mx = (a.x + b.x) / 2 - r.left;
+      const my = (a.y + b.y) / 2 - r.top;
+      const k = Math.max(0.2, Math.min(4, (d.v0.k * Math.hypot(b.x - a.x, b.y - a.y)) / d.d0));
+      setView({ k, x: mx - ((d.m0.x - d.v0.x) / d.v0.k) * k, y: my - ((d.m0.y - d.v0.y) / d.v0.k) * k });
+    } else if (d.kind === 'pan') {
       const dx = e.clientX - d.sx;
       const dy = e.clientY - d.sy;
-      if (!d.moved && Math.abs(dx) + Math.abs(dy) > 3) setDrag({ ...d, moved: true });
-      setView((v) => ({ ...v, x: d.vx + dx, y: d.vy + dy }));
+      if (!d.moved && Math.abs(dx) + Math.abs(dy) > (d.touch ? 8 : 3)) {
+        clearPress();
+        put({ ...d, moved: true });
+      }
+      if (d.moved || !d.touch) setView((v) => ({ ...v, x: d.vx + dx, y: d.vy + dy }));
     } else if (d.kind === 'marquee') {
       const moved = d.moved || Math.abs(w.x - d.x0) + Math.abs(w.y - d.y0) > 4 / viewRef.current.k;
-      setDrag({ ...d, x1: w.x, y1: w.y, moved });
+      put({ ...d, x1: w.x, y1: w.y, moved });
     } else if (d.kind === 'move') {
       const dx = snap(w.x - d.sx);
       const dy = snap(w.y - d.sy);
-      if (dx !== d.dx || dy !== d.dy) setDrag({ ...d, dx, dy });
+      if (dx !== d.dx || dy !== d.dy) put({ ...d, dx, dy });
     } else if (d.kind === 'connect') {
       const hit = findPort(w.x, w.y, d.key);
       setHoverPort(hit ? hit.key : null);
-      setDrag({ ...d, x: w.x, y: w.y });
+      put({ ...d, x: w.x, y: w.y });
     } else if (d.kind === 'mid') {
-      setDrag({ ...d, value: snap(d.axis === 'x' ? w.x : w.y, GRID / 2) });
+      put({ ...d, value: snap(d.axis === 'x' ? w.x : w.y, GRID / 2) });
     }
   };
 
   const onPointerUp = (e) => {
-    const d = dragRef.current;
+    let d = dragRef.current;
+    if (e.pointerType === 'touch') {
+      const known = touches.current.delete(e.pointerId);
+      clearPress();
+      if (!known) return;
+      // After a pinch, the finger still down does nothing until it lifts.
+      if (d && (d.kind === 'pinch' || d.kind === 'idle')) {
+        put(touches.current.size ? { kind: 'idle' } : null);
+        return;
+      }
+      if (touches.current.size) return;
+    }
     if (!d) return;
-    setDrag(null);
+    put(null);
     setHoverPort(null);
     const w = toWorld(e.clientX, e.clientY);
     if (d.kind === 'pan') {
-      if (!d.moved) onSelect({ comps: [], pipe: null });
+      if (d.moved) return;
+      if (d.tapComp) onSelect({ comps: [d.tapComp], pipe: null });
+      else if (d.tapPipe) onSelect({ comps: [], pipe: d.tapPipe });
+      else onSelect({ comps: [], pipe: null });
     } else if (d.kind === 'marquee') {
       if (!d.moved) {
         if (!d.add) onSelect({ comps: [], pipe: null });
@@ -262,6 +372,14 @@ const Canvas = forwardRef(function Canvas(
       const hit = findPort(w.x, w.y, d.key);
       if (hit) onConnect(d.from, { c: hit.c, p: hit.p });
     } else if (d.kind === 'mid' && d.value != null) onPipeMid(d.pipe, d.value);
+  };
+
+  // A cancelled pointer (the browser took over the gesture) applies nothing.
+  const onPointerCancel = (e) => {
+    touches.current.delete(e.pointerId);
+    clearPress();
+    setHoverPort(null);
+    put(touches.current.size ? { kind: 'idle' } : null);
   };
 
   const onDrop = (e) => {
@@ -306,7 +424,7 @@ const Canvas = forwardRef(function Canvas(
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
+      onPointerCancel={onPointerCancel}
       onDragOver={(e) => e.preventDefault()}
       onDrop={onDrop}
     >

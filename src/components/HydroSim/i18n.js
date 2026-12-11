@@ -90,6 +90,7 @@ const S = {
   help3: ['Dublu-click pe robinet, pompă sau consumator: deschide / închide.', 'Double-click a valve, pump or outlet to open / close it.'],
   help6: ['Trage pe zona liberă pentru a selecta mai multe componente, apoi trage-le sau mută-le cu săgețile. Ține Space și trage pentru a deplasa schema.', 'Drag over empty canvas to select several parts, then drag them or nudge with the arrow keys. Hold Space and drag to pan.'],
   help4: ['R rotește, Del șterge, Ctrl+Z anulează, Ctrl+A selectează tot, P pornește/oprește, rotița face zoom.', 'R rotates, Del deletes, Ctrl+Z undoes, Ctrl+A selects all, P runs/pauses, the wheel zooms.'],
+  help7: ['Pe telefon: ciupește cu două degete pentru zoom, trage cu un deget pentru a deplasa schema, atinge o componentă ca s-o selectezi și apoi trage-o ca s-o muți. Ține apăsat pe zona liberă și trage pentru a selecta mai multe.', 'On a phone: pinch with two fingers to zoom, drag with one finger to pan, tap a part to select it and then drag it to move it. Press and hold on empty canvas, then drag, to select several.'],
   help5: ['Un port acceptă o singură țeavă: pentru ramificații folosește un teu.', 'A port takes one pipe: use a tee to branch.'],
   model: ['Despre model', 'About the model'],
   modelNote: [

@@ -419,7 +419,7 @@ function EnvPanel({ model, sim, lang, onEnv, onPick }) {
         <details className="hs-details">
           <summary>{tr(lang, 'help')}</summary>
           <ul>
-            {['help1', 'help2', 'help6', 'help3', 'help4', 'help5'].map((k) => (
+            {['help1', 'help2', 'help6', 'help7', 'help3', 'help4', 'help5'].map((k) => (
               <li key={k}>{tr(lang, k)}</li>
             ))}
           </ul>

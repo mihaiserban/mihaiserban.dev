@@ -21,7 +21,7 @@ Hi! I'm Mihai, a senior software engineer from Cluj-Napoca, Romania, with 14 yea
 
 These days I work on LLM systems: agents, retrieval and the evals that show whether they work. At Flutter Entertainment I built the semantic search service behind Help & Support for Betfair, Paddy Power, Sky Bet and PokerStars.
 
-Outside work I build and measure the tooling I use with coding agents: a [model gateway](https://github.com/mihaiserban/ai-gateway), a [request router](https://github.com/mihaiserban/ai_router) and [agent skills with an eval harness](https://github.com/mihaiserban/skills).
+Outside work I build and test the tooling around coding agents. I wrote [an eval harness](https://www.mihaiserban.dev/blog/runtime-skill-evals-with-pi/) that runs each task with and without an [agent skill](https://github.com/mihaiserban/skills) and grades the result: across 25 skills, 20 helped and one made things worse. To understand the layers underneath, I've also built a [model gateway](https://github.com/mihaiserban/ai-gateway), a [request router](https://github.com/mihaiserban/ai_router) and a retrieval server that agents query over MCP.
 
 Also, I'm a huge Pokémon nerd and coffee addict 😅
 

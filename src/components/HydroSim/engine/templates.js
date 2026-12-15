@@ -40,45 +40,96 @@ const HOUSE_ENV = {
   building: { mode: 'dynamic', tRoom: 20, hLoss: 210, capMJ: 80, gains: 500 },
 };
 
+// Heating as plumbed (owner's description and photo, Dec 2026): heat pump ->
+// ball valve -> Caleffi anti-freeze valve -> two ball valves -> Y filter -> ball
+// valve -> floor group with a T/P gauge and a fill valve. Each floor branch: ball valve, ALPHA2, T/P gauge,
+// swing check valve, air vent, ball valve -> manifold -> return: ball valve,
+// T/P gauge, Herz flow-regulating valve, ball valve. Return group with a T/P
+// gauge and a fill valve -> ball valve -> magnetite filter -> ball valve -> expansion vessel ->
+// heat pump. Pipe lengths, pipe sizes and the Herz setting are assumed.
 function heatingMine(b) {
   const { c, pipe } = b;
   const main = { mat: 'pex', size: '32x3', ins: 13 };
   const out = { ...main, env: 'out', ins: 19 };
   const br = { mat: 'pex', size: '26x3', ins: 9 };
-  c('hp', 'hp', 140, 300, { name: 'Hyundai R32 14 kW', p: { pMax: 14, pMin: 4.5, setMode: 'curve' } });
-  c('af1', 'antifreeze', 260, 280, { p: { dn: 32 } });
-  c('af2', 'antifreeze', 260, 320, { p: { dn: 32 } });
-  c('ts', 'tee', 460, 200, { p: { dn: 32 } });
-  c('p1', 'pump', 540, 200, { name: 'ALPHA2 #1', p: { h0: 6, qmax: 3.4, mode: 'const', speed: 100 } });
-  c('ufh1', 'ufh', 700, 200, { name: 'Pardoseală parter', p: { circuits: 12, len: 994, area: 100, pd: 12 } });
-  c('e1', 'elbow', 460, 380, { rot: 2, p: { dn: 32 } });
-  c('p2', 'pump', 540, 380, { name: 'ALPHA2 #2', p: { h0: 6, qmax: 3.4, mode: 'const', speed: 100 } });
-  c('ufh2', 'ufh', 700, 380, { name: 'Pardoseală etaj', p: { circuits: 12, len: 994, area: 100, pd: 12 } });
-  c('e2', 'elbow', 860, 200, { p: { dn: 32 } });
-  c('tr', 'tee', 860, 380, { rot: 1, p: { dn: 32 } });
-  c('fm', 'filter_mag', 700, 500, { rot: 2, p: { dn: 32 } });
-  c('ty', 'tee', 580, 500, { p: { dn: 32 } });
-  c('sv', 'safety', 580, 560, { rot: 2, p: { pSet: 3 } });
-  c('tx', 'tee', 480, 500, { p: { dn: 32 } });
-  c('ev', 'exp', 480, 560, { p: { volL: 18, pre: 1.0, fill: 1.5 } });
+  const d32 = { dn: 32 };
+  const d25 = { dn: 25 };
+  const YS = 320; // flow main
+  const YR = 680; // return main
+  c('hp', 'hp', 100, 420, { name: 'Hyundai R32 14 kW', p: { pMax: 14, pMin: 4.5, setMode: 'curve' } });
+  // flow main, left to right
+  c('va1', 'valve_ball', 240, YS, { name: 'Robinet PC tur', p: d32 });
+  c('af1', 'antifreeze', 320, YS, { name: 'Caleffi antiîngheț', p: d32 });
+  c('va2', 'valve_ball', 400, YS, { p: d32 });
+  c('va3', 'valve_ball', 480, YS, { p: d32 });
+  c('fyh', 'filter_y', 560, YS, { name: 'Filtru Y', p: d32 });
+  c('va4', 'valve_ball', 640, YS, { p: d32 });
+  c('tms', 'thermomanometer', 720, YS, { name: 'Termomanometru tur', p: d32 });
+  c('tf1', 'tee', 800, YS, { rot: 2, p: d32 });
+  c('fill1', 'tap', 800, YS - 80, { rot: 3, name: 'Umplere tur', p: { open: 0 } });
+  c('hg', 'tee', 880, YS, { rot: 1, name: 'Grup tur', p: d32 });
+  // one row per floor: flow parts, manifold, return parts
+  const floor = (k, y, name, pumpName, len) => {
+    c(`v${k}1`, 'valve_ball', 960, y, { p: d25 });
+    c(`p${k}`, 'pump', 1040, y, { name: pumpName, p: { h0: 6, qmax: 3.4, mode: 'const', speed: 100 } });
+    c(`tm${k}1`, 'thermomanometer', 1120, y, { p: d25 });
+    c(`ck${k}`, 'check_swing', 1200, y, { p: d25 });
+    c(`tv${k}`, 'tee', 1280, y, { rot: 2, p: d25 });
+    c(`av${k}`, 'airvent', 1280, y - 80, {});
+    c(`v${k}2`, 'valve_ball', 1360, y, { p: d25 });
+    c(`ufh${k}`, 'ufh', 1520, y, { name, p: { circuits: 12, len, area: 100, pd: 12 } });
+    c(`v${k}3`, 'valve_ball', 1680, y, { p: d25 });
+    c(`tm${k}2`, 'thermomanometer', 1760, y, { p: d25 });
+    c(`hz${k}`, 'valve_bal', 1840, y, { name: 'Herz reglaj debit', p: { ...d25, kv: 5 } });
+    c(`v${k}4`, 'valve_ball', 1920, y, { p: d25 });
+    pipe(`v${k}1.b`, `p${k}.a`, { ...br, len: 0.2 });
+    pipe(`p${k}.b`, `tm${k}1.a`, { ...br, len: 0.2 });
+    pipe(`tm${k}1.b`, `ck${k}.a`, { ...br, len: 0.2 });
+    pipe(`ck${k}.b`, `tv${k}.b`, { ...br, len: 0.2 });
+    pipe(`tv${k}.c`, `av${k}.in`, { ...br, len: 0.1, ins: 0 });
+    pipe(`tv${k}.a`, `v${k}2.a`, { ...br, len: 0.2 });
+    pipe(`v${k}2.b`, `ufh${k}.in`, { ...br, len: 2, elbows: 2 });
+    pipe(`ufh${k}.out`, `v${k}3.a`, { ...br, len: 2, elbows: 2 });
+    pipe(`v${k}3.b`, `tm${k}2.a`, { ...br, len: 0.2 });
+    pipe(`tm${k}2.b`, `hz${k}.a`, { ...br, len: 0.2 });
+    pipe(`hz${k}.b`, `v${k}4.a`, { ...br, len: 0.2 });
+  };
+  floor(1, 120, 'Pardoseală parter', 'ALPHA2 parter', 883);
+  floor(2, 520, 'Pardoseală etaj', 'ALPHA2 etaj', 906);
+  c('hr', 'tee', 2040, YS, { rot: 3, name: 'Grup retur', p: d32 });
+  // return main, right to left
+  c('tmr', 'thermomanometer', 1920, YR, { rot: 2, name: 'Termomanometru retur', p: d32 });
+  c('tf2', 'tee', 1840, YR, { p: d32 });
+  c('fill2', 'tap', 1840, YR + 80, { rot: 1, name: 'Umplere retur', p: { open: 0 } });
+  c('vr1', 'valve_ball', 1680, YR, { rot: 2, p: d32 });
+  c('fm', 'filter_mag', 1560, YR, { rot: 2, name: 'Filtru antimagnetită', p: d32 });
+  c('vr2', 'valve_ball', 1440, YR, { rot: 2, p: d32 });
+  c('tx', 'tee', 1320, YR, { p: d32 });
+  c('ev', 'exp', 1320, YR + 80, { p: { volL: 18, pre: 1.0, fill: 1.5 } });
 
-  pipe('hp.sup', 'af1.a', { ...out, len: 0.5 });
-  pipe('af1.b', 'ts.a', { ...out, len: 4, elbows: 2, mid: 340 });
-  pipe('ts.b', 'p1.a', { ...br, len: 1 });
-  pipe('p1.b', 'ufh1.in', { ...br, len: 2 });
-  pipe('ts.c', 'e1.b', { ...main, len: 3 });
-  pipe('e1.a', 'p2.a', { ...br, len: 1 });
-  pipe('p2.b', 'ufh2.in', { ...br, len: 2 });
-  pipe('ufh1.out', 'e2.a', { ...br, len: 2 });
-  pipe('e2.b', 'tr.a', { ...main, len: 3 });
-  pipe('ufh2.out', 'tr.c', { ...br, len: 2 });
-  pipe('tr.b', 'fm.a', { ...main, len: 2, elbows: 1 });
-  pipe('fm.b', 'ty.b', { ...main, len: 1 });
-  pipe('ty.c', 'sv.in', { mat: 'cu', size: '18x1', len: 0.3, ins: 0 });
-  pipe('ty.a', 'tx.b', { ...main, len: 0.5 });
+  pipe('hp.sup', 'va1.a', { ...out, len: 0.5, elbows: 1 });
+  pipe('va1.b', 'af1.a', { ...out, len: 0.2 });
+  pipe('af1.b', 'va2.a', { ...out, len: 4, elbows: 2 });
+  pipe('va2.b', 'va3.a', { ...main, len: 0.3 });
+  pipe('va3.b', 'fyh.a', { ...main, len: 0.2 });
+  pipe('fyh.b', 'va4.a', { ...main, len: 0.2 });
+  pipe('va4.b', 'tms.a', { ...main, len: 0.2 });
+  pipe('tms.b', 'tf1.b', { ...main, len: 0.2 });
+  pipe('tf1.c', 'fill1.in', { mat: 'cu', size: '15x1', len: 0.1, ins: 0 });
+  pipe('tf1.a', 'hg.c', { ...main, len: 0.3 });
+  pipe('hg.a', 'v11.a', { ...br, len: 0.5, elbows: 1 });
+  pipe('hg.b', 'v21.a', { ...br, len: 0.5, elbows: 1 });
+  pipe('v14.b', 'hr.b', { ...br, len: 0.5, elbows: 1 });
+  pipe('v24.b', 'hr.a', { ...br, len: 0.5, elbows: 1 });
+  pipe('hr.c', 'tmr.a', { ...main, len: 0.5, elbows: 2 });
+  pipe('tmr.b', 'tf2.b', { ...main, len: 0.2 });
+  pipe('tf2.c', 'fill2.in', { mat: 'cu', size: '15x1', len: 0.1, ins: 0 });
+  pipe('tf2.a', 'vr1.a', { ...main, len: 0.3 });
+  pipe('vr1.b', 'fm.a', { ...main, len: 0.2 });
+  pipe('fm.b', 'vr2.a', { ...main, len: 0.2 });
+  pipe('vr2.b', 'tx.b', { ...main, len: 0.5 });
   pipe('tx.c', 'ev.in', { mat: 'cu', size: '18x1', len: 0.5, ins: 0 });
-  pipe('tx.a', 'af2.b', { ...out, len: 4, elbows: 2, mid: 340 });
-  pipe('af2.a', 'hp.ret', { ...out, len: 0.5 });
+  pipe('tx.a', 'hp.ret', { ...out, len: 4.5, elbows: 3 });
 }
 
 // Hot water as it was first plumbed: the only check valve sits between the two
@@ -203,8 +254,13 @@ function dhwEsbe(b) {
 function mine(asBuilt) {
   const b = builder();
   heatingMine(b);
+  // Hot water goes below the heating, which now takes more room.
+  const k = b.comps.length;
   if (asBuilt) dhwAsBuilt(b);
   else dhwEsbe(b);
+  b.comps.slice(k).forEach((comp) => {
+    comp.y += 240;
+  });
   return { version: 1, comps: b.comps, pipes: b.pipes, env: HOUSE_ENV };
 }
 

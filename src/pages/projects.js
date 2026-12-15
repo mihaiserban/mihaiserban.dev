@@ -5,6 +5,7 @@ import Link from "../components/link";
 import Layout from "../components/layout";
 import Tag from "../components/tag";
 import SEO from "../components/SEO";
+import { formatContentDate } from "../utils/contentDate";
 import "../styles/scss/pages/projects.scss";
 
 const ProjectsIndex = ({ data }) => {
@@ -49,9 +50,9 @@ const ProjectsIndex = ({ data }) => {
                       <h3>{project.frontmatter.title}</h3>
                     </Link>
                     <p className="mt-1 text-sm text-secondary-color min-w-32">
-                      {project.frontmatter.startDate}&nbsp;-&nbsp;
+                      {formatContentDate(project.frontmatter.startDate)}&nbsp;-&nbsp;
                       {project.frontmatter.endDate ? (
-                        <>{project.frontmatter.endDate}</>
+                        <>{formatContentDate(project.frontmatter.endDate)}</>
                       ) : (
                         <>present</>
                       )}
@@ -91,8 +92,8 @@ export const pageQuery = graphql`
       edges {
         node {
           frontmatter {
-            startDate(formatString: "DD MMMM YYYY")
-            endDate(formatString: "DD MMMM YYYY")
+            startDate
+            endDate
             title
             slug
             hidden

@@ -103,7 +103,7 @@ exports.createPages = async ({ graphql, actions }) => {
               technologies
               platforms
               industries
-              startDate(formatString: "YYYY-MM-DD")
+              startDate
             }
             rawMarkdownBody
           }
@@ -219,7 +219,7 @@ exports.onPostBuild = async () => {
     projects.edges.forEach(({ node }, i) => {
       const { title, startDate, technologies, platforms } = node.frontmatter;
       llmsFull += `### ${i + 1}. ${title}`;
-      if (startDate) llmsFull += ` (${startDate})`;
+      if (startDate) llmsFull += ` (${String(startDate).slice(0, 10)})`;
       llmsFull += `\n\n`;
       llmsFull += `URL: ${cleanUrl(`${siteUrl}/project/${node.frontmatter.slug}`)}\n\n`;
       if (technologies) llmsFull += `Technologies: ${technologies.join(", ")}\n\n`;
@@ -233,7 +233,8 @@ exports.onPostBuild = async () => {
       const { title, company, startDate, endDate } = node.frontmatter;
       llmsFull += `- **${title}**`;
       if (company) llmsFull += ` at ${company}`;
-      if (startDate && endDate) llmsFull += ` (${startDate} — ${endDate})`;
+      if (startDate && endDate)
+        llmsFull += ` (${String(startDate).slice(0, 10)} — ${String(endDate).slice(0, 10)})`;
       llmsFull += `\n`;
     });
     llmsFull += `\n`;

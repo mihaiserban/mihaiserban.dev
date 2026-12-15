@@ -8,6 +8,7 @@ import Layout from "../components/layout";
 import SEO from "../components/SEO";
 import Tag from "../components/tag";
 import Link from "../components/link";
+import { formatContentDate } from "../utils/contentDate";
 
 import "../styles/scss/templates/project.scss";
 
@@ -54,8 +55,8 @@ const Template = ({ data }) => {
             )}
           </div>
           <span className="projectDate">
-            {project.frontmatter.startDate}&nbsp;-&nbsp;
-            {project.frontmatter.endDate ? <>{project.frontmatter.endDate}</> : <>present</>}
+            {formatContentDate(project.frontmatter.startDate)}&nbsp;-&nbsp;
+            {project.frontmatter.endDate ? <>{formatContentDate(project.frontmatter.endDate)}</> : <>present</>}
           </span>
         </div>
 
@@ -145,9 +146,9 @@ export const pageQuery = graphql`
   query ProjectQuery($slug: String!) {
     markdownRemark(frontmatter: { slug: { eq: $slug } }) {
       frontmatter {
-        startDate(formatString: "DD MMMM YYYY")
+        startDate
         rawStartDate: startDate
-        endDate(formatString: "DD MMMM YYYY")
+        endDate
         title
         slug
         url

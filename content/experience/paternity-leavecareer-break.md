@@ -6,6 +6,4 @@ endDate: "2024-06-01T00:00+02:00"
 projects: null
 ---
 
-Career break to focus on family.
-
-“You have little kids for four years and if you miss it. It's done. That's it.” - Jordan Peterson
+Parental leave, at home full time with my young children.

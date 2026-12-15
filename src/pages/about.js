@@ -5,6 +5,7 @@ import Link from "../components/link";
 import Layout from "../components/layout";
 import Tag from "../components/tag";
 import SEO from "../components/SEO";
+import { formatContentDate } from "../utils/contentDate";
 import "../styles/scss/pages/about.scss";
 
 const Page = ({ data }) => {
@@ -33,9 +34,9 @@ const Page = ({ data }) => {
               <div key={item.title} className="flex flex-col">
                 <span className="mt-2">{item.title}</span>
                 <span className="mt-1 text-sm text-secondary-color min-w-32">
-                  {item.startDate}
+                  {formatContentDate(item.startDate)}
                   &nbsp;-&nbsp;
-                  {item.endDate}
+                  {formatContentDate(item.endDate)}
                 </span>
               </div>
             ))}
@@ -64,8 +65,8 @@ const Page = ({ data }) => {
                   )}
                 </h4>
                 <span className="mt-1 text-sm text-secondary-color min-w-32">
-                  {item.frontmatter.startDate} &nbsp;-&nbsp;
-                  {item.frontmatter.endDate ? <>{item.frontmatter.endDate}</> : <>present</>}
+                  {formatContentDate(item.frontmatter.startDate)} &nbsp;-&nbsp;
+                  {item.frontmatter.endDate ? <>{formatContentDate(item.frontmatter.endDate)}</> : <>present</>}
                 </span>
                 <div
                   className="md-remark"
@@ -119,8 +120,8 @@ export const pageQuery = graphql`
     allEducationJson(sort: { startDate: DESC }) {
       nodes {
         title
-        startDate(formatString: "DD MMMM YYYY")
-        endDate(formatString: "DD MMMM YYYY")
+        startDate
+        endDate
       }
     }
     allMarkdownRemark(
@@ -135,8 +136,8 @@ export const pageQuery = graphql`
           frontmatter {
             title
             company
-            startDate(formatString: "DD MMMM YYYY")
-            endDate(formatString: "DD MMMM YYYY")
+            startDate
+            endDate
             projects {
               slug
               title

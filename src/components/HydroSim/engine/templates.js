@@ -139,54 +139,6 @@ function heatingMine(b) {
   pipe('vr4.b', 'hp.ret', { ...out, len: 0.5 });
 }
 
-// Hot water as it was first plumbed: the only check valve sits between the two
-// tees, so the recirculation return can reach the mixing valve's cold port but
-// never the cylinder.
-function dhwAsBuilt(b) {
-  const { c, pipe } = b;
-  const d20 = { mat: 'ppr', size: '20x3.4', ins: 9 };
-  const d25 = { mat: 'ppr', size: '25x4.2', ins: 9 };
-  c('m', 'mains', 80, 940, { p: { pBar: 3, tC: 10 } });
-  c('v1', 'valve_ball', 160, 940, { p: { dn: 20 } });
-  c('t1', 'tee', 280, 940, { rot: 2, p: { dn: 20 } });
-  c('bo', 'boiler', 280, 820, {
-    name: 'Atlas ATHW-20a/200L',
-    p: { vol: 200, heaterKW: 1.8, cop: 3, tSet: 50, hyst: 5, tInit: 50, recPort: false },
-  });
-  c('cv1', 'check', 380, 940, { name: 'Sens rece', p: { dn: 20 } });
-  c('t2', 'tee', 520, 940, { rot: 2, p: { dn: 20 } });
-  c('mx', 'mix3', 520, 680, { name: 'ESBE VTA322', p: { kvs: 1.5, tSet: 45 } });
-  c('t3', 'tee', 700, 680, { p: { dn: 20 } });
-  c('tap1', 'tap', 700, 760, { rot: 1, name: 'Bucătărie', p: { open: 0 } });
-  c('t4', 'tee', 860, 680, { p: { dn: 20 } });
-  c('tap2', 'tap', 860, 760, { rot: 1, name: 'Baie', p: { open: 0 } });
-  c('v2', 'valve_ball', 900, 940, { rot: 2, p: { dn: 15 } });
-  c('fy', 'filter_y', 800, 940, { rot: 2, p: { dn: 15 } });
-  c('cv2', 'check', 700, 940, { rot: 2, name: 'Sens retur', p: { dn: 15 } });
-  c('pr', 'pump', 620, 940, {
-    rot: 2,
-    name: 'COMFORT 15-14',
-    p: { h0: 1.2, qmax: 0.6, dn: 15, mode: 'const', speed: 100 },
-  });
-
-  pipe('m.out', 'v1.a', { ...d25, len: 1 });
-  pipe('v1.b', 't1.b', { ...d25, len: 1 });
-  pipe('t1.a', 'cv1.a', { ...d20, len: 0.5 });
-  pipe('cv1.b', 't2.b', { ...d20, len: 0.5 });
-  pipe('t1.c', 'bo.cold', { ...d25, len: 0.5 });
-  pipe('t2.c', 'mx.cold', { ...d20, len: 1 });
-  pipe('bo.hot', 'mx.hot', { ...d25, len: 1, elbows: 1 });
-  pipe('mx.mix', 't3.a', { ...d20, len: 10, elbows: 4 });
-  pipe('t3.c', 'tap1.in', { ...d20, len: 2, elbows: 2 });
-  pipe('t3.b', 't4.a', { ...d20, len: 8, elbows: 3 });
-  pipe('t4.c', 'tap2.in', { ...d20, len: 2, elbows: 2 });
-  pipe('t4.b', 'v2.a', { ...d20, len: 16, elbows: 6 });
-  pipe('v2.b', 'fy.a', { ...d20, len: 0.3 });
-  pipe('fy.b', 'cv2.a', { ...d20, len: 0.3 });
-  pipe('cv2.b', 'pr.a', { ...d20, len: 0.3 });
-  pipe('pr.b', 't2.a', { ...d20, len: 0.5 });
-}
-
 // Hot water with recirculation through the ESBE valve, as worked out earlier:
 // the return reaches the valve's cold port and, over a bridge with a regulating
 // valve, the cylinder's cold inlet. Each cold branch keeps its own check valve
@@ -258,13 +210,12 @@ function dhwEsbe(b) {
   pipe('pr.b', 't2.a', { ...d20, len: 0.5 });
 }
 
-function mine(asBuilt) {
+function mine() {
   const b = builder();
   heatingMine(b);
   // Hot water goes below the heating, which now takes more room.
   const k = b.comps.length;
-  if (asBuilt) dhwAsBuilt(b);
-  else dhwEsbe(b);
+  dhwEsbe(b);
   b.comps.slice(k).forEach((comp) => {
     comp.y += 240;
   });
@@ -308,12 +259,7 @@ export const TEMPLATES = [
   {
     id: 'mine',
     l: L('Instalația mea (PC + pardoseală, ACM cu recirculare prin ESBE)', 'My system (HP + underfloor, DHW recirculating through the ESBE valve)'),
-    make: () => mine(false),
-  },
-  {
-    id: 'mine-asbuilt',
-    l: L('Instalația mea — ACM cum era legat inițial (recirculare blocată)', 'My system — DHW as first plumbed (recirculation blocked)'),
-    make: () => mine(true),
+    make: mine,
   },
   {
     id: 'hp-dhw',

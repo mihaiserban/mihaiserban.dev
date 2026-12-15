@@ -267,14 +267,6 @@ describe('house template', () => {
     });
   });
 
-  it('as first plumbed: recirculation is blocked while no tap is open', () => {
-    const sim = createSimulator(makeTemplate('mine-asbuilt'));
-    sim.advance(1800, 2);
-    assert.ok(Math.abs(sim.net.rts.pr.edges.main.Q) * 60000 < 0.1);
-    assert.ok(sim.warnings.some((w) => w.comp === 'pr'));
-    assert.ok(sim.net.rts.mx.edges.mix.cells[0] < 25);
-  });
-
   it('recirculation through the ESBE valve: the loop holds the set temperature with no draw', () => {
     const sim = createSimulator(makeTemplate('mine'));
     sim.advance(1800, 2);

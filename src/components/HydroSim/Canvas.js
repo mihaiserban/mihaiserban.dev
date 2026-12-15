@@ -139,11 +139,20 @@ const Canvas = forwardRef(function Canvas(
   useEffect(() => {
     const el = svgRef.current;
     if (!el) return undefined;
+    // Scrolling (two fingers on a trackpad, or the mouse wheel) pans; a trackpad
+    // pinch (sent as Ctrl + wheel) or Ctrl/Cmd + wheel zooms.
     const onWheel = (e) => {
       e.preventDefault();
+      const line = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1;
+      if (!e.ctrlKey && !e.metaKey) {
+        const dx = e.deltaX * line;
+        const dy = e.deltaY * line;
+        setView((v) => ({ ...v, x: v.x - dx, y: v.y - dy }));
+        return;
+      }
       const r = el.getBoundingClientRect();
       const v = viewRef.current;
-      const f = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015));
+      const f = Math.exp(-Math.max(-50, Math.min(50, e.deltaY * line)) * 0.006);
       const k = Math.max(0.2, Math.min(4, v.k * f));
       const mx = e.clientX - r.left;
       const my = e.clientY - r.top;

@@ -17,9 +17,11 @@ platforms:
 image: "/images/about/headshot.jpg"
 ---
 
-Hi! I'm Mihai, a Software Engineer from Cluj-Napoca, Romania. I like to consider myself a generalist. Over the course of my career I've had the opportunity to work with a large number of technologies.
+Hi! I'm Mihai, a senior software engineer from Cluj-Napoca, Romania, with 14 years of production experience across iOS, web and cloud.
 
-These days I mostly build Web products using ReactJS and NodeJS, and mobile applications for iOS.
+These days I work on LLM systems: agents, retrieval and the evals that show whether they work. At Flutter Entertainment I built the semantic search service behind Help & Support for Betfair, Paddy Power, Sky Bet and PokerStars.
+
+Outside work I build and measure the tooling I use with coding agents: a [model gateway](https://github.com/mihaiserban/ai-gateway), a [request router](https://github.com/mihaiserban/ai_router) and [agent skills with an eval harness](https://github.com/mihaiserban/skills).
 
 Also, I'm a huge Pokémon nerd and coffee addict 😅
 

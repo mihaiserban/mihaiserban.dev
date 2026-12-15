@@ -46,7 +46,7 @@ const HOUSE_ENV = {
 // swing check valve, air vent, ball valve -> manifold -> return: ball valve,
 // T/P gauge, Herz flow-regulating valve, ball valve. Return group with a T/P
 // gauge and a fill valve -> ball valve -> magnetite filter -> ball valve -> expansion vessel ->
-// heat pump. Pipe lengths, pipe sizes and the Herz setting are assumed.
+// ball valve -> anti-freeze valve -> ball valve -> heat pump. Pipe lengths, pipe sizes and the Herz setting are assumed.
 function heatingMine(b) {
   const { c, pipe } = b;
   const main = { mat: 'pex', size: '32x3', ins: 13 };
@@ -59,7 +59,7 @@ function heatingMine(b) {
   c('hp', 'hp', 100, 420, { name: 'Hyundai R32 14 kW', p: { pMax: 14, pMin: 4.5, setMode: 'curve' } });
   // flow main, left to right
   c('va1', 'valve_ball', 240, YS, { name: 'Robinet PC tur', p: d32 });
-  c('af1', 'antifreeze', 320, YS, { name: 'Caleffi antiîngheț', p: d32 });
+  c('af1', 'antifreeze', 320, YS, { name: 'Caleffi antiîngheț tur', p: d32 });
   c('va2', 'valve_ball', 400, YS, { p: d32 });
   c('va3', 'valve_ball', 480, YS, { p: d32 });
   c('fyh', 'filter_y', 560, YS, { name: 'Filtru Y', p: d32 });
@@ -106,6 +106,10 @@ function heatingMine(b) {
   c('vr2', 'valve_ball', 1440, YR, { rot: 2, p: d32 });
   c('tx', 'tee', 1320, YR, { p: d32 });
   c('ev', 'exp', 1320, YR + 80, { p: { volL: 18, pre: 1.0, fill: 1.5 } });
+  // second anti-freeze valve on the return, by the heat pump, between two ball valves
+  c('vr3', 'valve_ball', 400, 440, { rot: 2, p: d32 });
+  c('af2', 'antifreeze', 320, 440, { rot: 2, name: 'Caleffi antiîngheț retur', p: d32 });
+  c('vr4', 'valve_ball', 240, 440, { rot: 2, name: 'Robinet PC retur', p: d32 });
 
   pipe('hp.sup', 'va1.a', { ...out, len: 0.5, elbows: 1 });
   pipe('va1.b', 'af1.a', { ...out, len: 0.2 });
@@ -129,7 +133,10 @@ function heatingMine(b) {
   pipe('fm.b', 'vr2.a', { ...main, len: 0.2 });
   pipe('vr2.b', 'tx.b', { ...main, len: 0.5 });
   pipe('tx.c', 'ev.in', { mat: 'cu', size: '18x1', len: 0.5, ins: 0 });
-  pipe('tx.a', 'hp.ret', { ...out, len: 4.5, elbows: 3 });
+  pipe('tx.a', 'vr3.a', { ...out, len: 4.5, elbows: 3 });
+  pipe('vr3.b', 'af2.a', { ...out, len: 0.2 });
+  pipe('af2.b', 'vr4.a', { ...out, len: 0.2 });
+  pipe('vr4.b', 'hp.ret', { ...out, len: 0.5 });
 }
 
 // Hot water as it was first plumbed: the only check valve sits between the two

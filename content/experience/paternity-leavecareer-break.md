@@ -6,4 +6,4 @@ endDate: "2024-06-01T00:00+02:00"
 projects: null
 ---
 
-Parental leave, at home full time with my young children.
+Parental leave, at home full time with my daughter.

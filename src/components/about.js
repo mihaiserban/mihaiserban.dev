@@ -173,6 +173,18 @@ const About = (props) => {
             </div>
           </Link>
         </div>
+
+        <div className="mt-6 text-sm">
+          <Link
+            aria-label="Privacy policy"
+            to="/privacy"
+            className={classNames("menuLink", {
+              active: currentPath === "/privacy",
+            })}
+          >
+            Privacy
+          </Link>
+        </div>
       </div>
     </div>
   );
